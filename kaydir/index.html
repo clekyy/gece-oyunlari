@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaydır, oyna · Gece Oyunları</title>
+<link rel="icon" href="data:,">
+<meta name="description" content="Alttaki çizgiyi kaydır, sıradaki gecenin oyunu gelsin. Swipe the bar for the next night's game.">
+<style>
+  :root { color-scheme: dark; --cubuk: 58px; --alt: env(safe-area-inset-bottom, 0px); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14101f; color: #f3ead8;
+               font-family: system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #sahne { position: fixed; left: 0; right: 0; top: 0;
+           height: calc(100dvh - var(--cubuk) - var(--alt) - 8px); overflow: hidden; background: #0d0a15; }
+  #yigin { position: absolute; inset: 0; will-change: transform; }
+  .pano { position: absolute; left: 0; width: 100%; height: 100%; display: flex; align-items: center;
+          justify-content: center; background: #0d0a15; }
+  .pano iframe { width: 100%; height: 100%; border: 0; display: block; background: #0d0a15; }
+  .pano .kapak { height: 100%; width: 100%; object-fit: contain; }
+  .davet { text-align: center; padding: 28px; max-width: 420px; }
+  .davet .no { font-size: 13px; color: #e0b15c; letter-spacing: 1px; text-transform: uppercase; }
+  .davet h2 { font-size: 26px; margin: 10px 0 6px; }
+  .davet p { color: #b9a98c; line-height: 1.5; margin: 6px 0; }
+  .davet a { color: #e0b15c; }
+  .davet .bos { margin: 22px auto; width: 180px; height: 260px; border: 2px dashed #3a2e52; border-radius: 18px;
+                display: flex; align-items: center; justify-content: center; font-size: 54px; color: #3a2e52; }
+  #cubuk { position: fixed; left: 0; right: 0; bottom: 0; height: calc(var(--cubuk) + var(--alt) + 8px);
+           padding-bottom: calc(var(--alt) + 8px); background: #1c1529; border-top: 1px solid #2c2340;
+           touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
+           display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+  #cubuk:active { cursor: grabbing; }
+  #tutamak { width: 132px; height: 7px; border-radius: 4px; background: #f0dcb4; box-shadow: 0 0 12px #e0b15c55; }
+  #etiket { font-size: 13px; color: #b9a98c; white-space: nowrap; }
+  #etiket b { color: #f3ead8; font-weight: 600; }
+  #raf { position: absolute; left: 12px; top: 50%; transform: translateY(calc(-50% - var(--alt) / 2 - 4px));
+         color: #8d7f69; font-size: 12px; text-decoration: none; padding: 10px 6px; }
+  @keyframes zipla { 0%,100% { transform: translateY(0); } 40% { transform: translateY(-9px); } 70% { transform: translateY(-2px); } }
+  #tutamak.zipla { animation: zipla .9s ease-in-out 4; }
+</style>
+</head>
+<body>
+<div id="sahne"><div id="yigin"></div></div>
+<div id="cubuk" role="slider" aria-label="Sıradaki oyun için çizgiyi kaydır" tabindex="0">
+  <a id="raf" href="../">☰ Raf</a>
+  <div id="tutamak"></div>
+  <div id="etiket"></div>
+</div>
+<script>
+(() => {
+  // Akıştaki kartlar. Oyunlar kendi klasörlerinde, değişmeden açılır.
+  const KARTLAR = [
+    { id: 'gece-1', no: 'Gece 1', ad: '5 Dakika Daha', yol: '../gece-1/', kapak: 'kapak/gece-1.webp' },
+    { id: 'gece-2', no: 'Gece 2', ad: 'Tepsi Kazası', yol: '../gece-2/', kapak: 'kapak/gece-2.webp' },
+    { id: 'gece-3', no: 'Gece 3', ad: 'Bir Tuhaf Ada', yol: '../gece-3/', kapak: 'kapak/gece-3.webp' },
+    { id: 'davet', no: 'Gece 4', ad: 'Henüz yazılmadı', davet: true },
+  ];
+  const yigin = document.getElementById('yigin');
+  const sahne = document.getElementById('sahne');
+  const cubuk = document.getElementById('cubuk');
+  const etiket = document.getElementById('etiket');
+  const tutamak = document.getElementById('tutamak');
+
+  // Rastgele sıra: art arda aynı kart gelmez; geri kaydırınca geçmiş korunur.
+  const gecmis = [];
+  let konum = 0;
+  function rastgeleSonraki(onceki) {
+    const adaylar = KARTLAR.filter(k => k !== onceki && !(onceki && onceki.davet && k.davet));
+    return adaylar[Math.floor(Math.random() * adaylar.length)];
+  }
+  const baslangic = KARTLAR.find(k => '#' + k.id === location.hash) || rastgeleSonraki(null);
+  gecmis.push(baslangic);
+  function kart(i) {
+    while (gecmis.length <= i) gecmis.push(rastgeleSonraki(gecmis[gecmis.length - 1]));
+    return i >= 0 ? gecmis[i] : null;
+  }
+
+  function panoYap(k, canli) {
+    const p = document.createElement('div');
+    p.className = 'pano';
+    if (!k) return p;
+    if (k.davet) {
+      p.innerHTML = '<div class="davet"><div class="no">' + k.no + '</div>' +
+        '<h2>Bu gece henüz yazılmadı.</h2><p>Cümlen ne? Videonun altına yaz; ajanlarım bu gece onu oyun yapsın.</p>' +
+        '<p>Tonight isn\'t written yet. What\'s your sentence? Comment under the video.</p>' +
+        '<div class="bos">?</div>' +
+        '<p><a href="https://www.instagram.com/konseyleoyunyap/" rel="noopener">Instagram @konseyleoyunyap</a> · <a href="../">Tüm geceler</a></p></div>';
+    } else if (canli) {
+      const f = document.createElement('iframe');
+      f.src = k.yol; f.title = k.no + ' · ' + k.ad;
+      p.appendChild(f);
+    } else {
+      const im = document.createElement('img');
+      im.className = 'kapak'; im.src = k.kapak; im.alt = k.ad;
+      p.appendChild(im);
+    }
+    return p;
+  }
+
+  let H = 0, panolar = [];
+  function kur() {
+    H = sahne.clientHeight;
+    yigin.style.transition = 'none';
+    yigin.style.transform = 'translateY(0)';
+    yigin.innerHTML = '';
+    panolar = [-1, 0, 1].map(d => {
+      const p = panoYap(kart(konum + d), d === 0);
+      p.style.top = (d * 100) + '%';
+      yigin.appendChild(p);
+      return p;
+    });
+    const k = kart(konum);
+    etiket.innerHTML = '<b>' + k.no + ' · ' + k.ad + '</b> · ↑ kaydır';
+    history.replaceState(null, '', '#' + k.id);
+  }
+
+  // Kaydırma yalnız çizgide başlar; oyun alanındaki dokunuşlar oyuna aittir.
+  let basY = 0, dy = 0, surukle = false, sonY = 0, sonT = 0, hiz = 0;
+  cubuk.addEventListener('pointerdown', e => {
+    if (e.target.id === 'raf') return;
+    surukle = true; basY = sonY = e.clientY; sonT = performance.now(); dy = 0; hiz = 0;
+    cubuk.setPointerCapture(e.pointerId);
+    yigin.style.transition = 'none';
+    tutamak.classList.remove('zipla');
+  });
+  cubuk.addEventListener('pointermove', e => {
+    if (!surukle) return;
+    const t = performance.now();
+    hiz = (e.clientY - sonY) / Math.max(1, t - sonT);
+    sonY = e.clientY; sonT = t;
+    dy = e.clientY - basY;
+    if (konum === 0 && dy > 0) dy = dy * 0.25; // ilk kartın üstü yok, yay gibi direnir
+    yigin.style.transform = 'translateY(' + dy + 'px)';
+  });
+  function birak() {
+    if (!surukle) return;
+    surukle = false;
+    const esik = H * 0.22;
+    let yon = 0;
+    if (dy < -esik || (hiz < -0.6 && dy < -30)) yon = 1;
+    // Çizgi ekranın dibinde; aşağı çekecek yer az olduğu için geri dönüş kısa bir çekişle olur.
+    else if (dy > 24 && konum > 0) yon = -1;
+    gec(yon);
+  }
+  cubuk.addEventListener('pointerup', birak);
+  cubuk.addEventListener('pointercancel', birak);
+
+  let gecisVar = false;
+  function gec(yon) {
+    if (gecisVar) return;
+    if (yon === -1 && konum === 0) yon = 0;
+    yigin.style.transition = 'transform .32s cubic-bezier(.2,.8,.2,1)';
+    yigin.style.transform = 'translateY(' + (-yon * H) + 'px)';
+    if (yon === 0) return;
+    gecisVar = true;
+    // Eski oyunun iframe'i hemen kalkar: sesi ve döngüsü durur.
+    const eski = panolar[1];
+    const f = eski.querySelector('iframe');
+    if (f) { f.src = 'about:blank'; f.remove(); eski.appendChild(panoYap(kart(konum), false).firstChild || document.createElement('div')); }
+    setTimeout(() => { konum += yon; gecisVar = false; kur(); }, 330);
+  }
+
+  // Masaüstü ve klavye: oklar, çizgi üstünde tekerlek.
+  addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') gec(1);
+    if (e.key === 'ArrowUp' || e.key === 'PageUp') gec(-1);
+  });
+  let tekerKilit = 0;
+  cubuk.addEventListener('wheel', e => {
+    e.preventDefault();
+    const t = performance.now();
+    if (t < tekerKilit || Math.abs(e.deltaY) < 20) return;
+    tekerKilit = t + 600;
+    gec(e.deltaY > 0 ? 1 : -1);
+  }, { passive: false });
+
+  addEventListener('resize', () => { if (!surukle && !gecisVar) { H = sahne.clientHeight; } });
+  kur();
+  // İpucu yazısız: çizgi birkaç kez yukarı zıplar.
+  setTimeout(() => tutamak.classList.add('zipla'), 1500);
+
+  // Denetim için.
+  window.__akis = { gec, konum: () => konum, kart: () => kart(konum).id };
+})();
+</script>
+</body>
+</html>
